@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>PALT: 25 arealinnspill</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f4f6f8; --kort:#fff; --tekst:#1c2833; --dempet:#4a5866; --kant:#b8c2cc; --knapp:#1f4e79; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12171c; --kort:#1c232b; --tekst:#eef2f5; --dempet:#b4c0cc; --kant:#3d4a57; --knapp:#4f8fcf; } }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--tekst);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding:16px; }
+  main { background:var(--kort); max-width:380px; width:100%; padding:28px 24px; border-radius:14px; text-align:center;
+    box-shadow:0 2px 12px rgba(0,0,0,.12); }
+  h1 { font-size:1.35rem; margin:0 0 8px; }
+  p { color:var(--dempet); margin:0 0 18px; line-height:1.45; }
+  label { display:block; text-align:left; font-weight:600; margin-bottom:6px; }
+  input { width:100%; padding:12px; font-size:16px; border:2px solid var(--kant); border-radius:10px; background:transparent; color:inherit; text-align:center; }
+  button { margin-top:14px; width:100%; padding:12px; font-size:16px; font-weight:600; border:0; border-radius:10px; background:var(--knapp); color:#fff; cursor:pointer; }
+  input:focus-visible, button:focus-visible { outline:3px solid var(--knapp); outline-offset:2px; }
+  #melding { min-height:1.4em; margin:12px 0 0; color:#c0392b; font-weight:600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PALT: 25 arealinnspill</h1>
+  <p>Denne siden er kun for inviterte. Skriv inn passordet du har fått.</p>
+  <form id="skjema">
+    <label for="pw">Passord</label>
+    <input id="pw" type="password" autocomplete="off" required>
+    <button type="submit" id="knapp">Åpne</button>
+  </form>
+  <p id="melding" role="status" aria-live="polite"></p>
+</main>
+<script>
+(async function () {
+  const melding = document.getElementById('melding');
+  if (!('serviceWorker' in navigator) || !window.crypto || !crypto.subtle) {
+    melding.textContent = 'Nettleseren din støtter ikke denne siden. Prøv Chrome, Edge, Firefox eller Safari.';
+    return;
+  }
+  await navigator.serviceWorker.register('/sw.js', {scope: '/'});
+  // Har denne nettleseren allerede passordet, last siden på nytt via dekrypteringen.
+  if (navigator.serviceWorker.controller && sessionStorage.getItem('palt_tilgang') === 'ja' && !sessionStorage.getItem('palt_prov')) {
+    sessionStorage.setItem('palt_prov', '1'); location.reload(); return;
+  }
+  document.getElementById('skjema').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    melding.textContent = 'Sjekker passordet ...';
+    try {
+      const cfg = await (await fetch('/krypto.json', {cache: 'no-store'})).json();
+      const salt = new Uint8Array(cfg.salt.match(/../g).map(h => parseInt(h, 16)));
+      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(document.getElementById('pw').value), 'PBKDF2', false, ['deriveKey']);
+      const nokkel = await crypto.subtle.deriveKey({name: 'PBKDF2', salt, iterations: cfg.iter, hash: 'SHA-256'}, base,
+        {name: 'AES-GCM', length: 256}, false, ['decrypt']);
+      const b = new Uint8Array(await (await fetch('/sjekk.enc', {cache: 'no-store'})).arrayBuffer());
+      await crypto.subtle.decrypt({name: 'AES-GCM', iv: b.slice(0, 12)}, nokkel, b.slice(12));
+      const reg = await navigator.serviceWorker.ready;
+      await new Promise(ok => {
+        navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.klar) ok(); }, {once: true});
+        reg.active.postMessage({nokkel});
+        setTimeout(ok, 3000);
+      });
+      sessionStorage.setItem('palt_tilgang', 'ja');
+      sessionStorage.removeItem('palt_prov');
+      melding.textContent = 'Åpner ...';
+      location.reload();
+    } catch (e) {
+      melding.textContent = 'Feil passord. Prøv igjen.';
+    }
+  });
+})();
+</script>
+</body>
+</html>
