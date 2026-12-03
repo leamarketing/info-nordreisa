@@ -5,6 +5,7 @@ const TYPER = {html:'text/html; charset=utf-8', webp:'image/webp', png:'image/pn
   docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation'};
 const OPEN = new Set(['/', '/index.html', '/404.html', '/sw.js', '/krypto.json', '/sjekk.enc', '/CNAME']);
+const CSS_FIKS = '<style>figure img{height:auto}</style>';
 let nokkel = null;
 
 function db() { return new Promise((ok, feil) => { const r = indexedDB.open('palt', 1);
@@ -34,7 +35,12 @@ self.addEventListener('fetch', e => {
     try {
       const klar = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b.slice(0, 12)}, k, b.slice(12));
       const ext = (p.split('.').pop() || '').toLowerCase();
-      return new Response(klar, {headers: {'Content-Type': TYPER[ext] || 'application/octet-stream'}});
+      const ct = TYPER[ext] || 'application/octet-stream';
+      if (ext === 'html') {
+        const tekst = new TextDecoder().decode(klar);
+        return new Response(tekst.replace('</head>', CSS_FIKS + '</head>'), {headers: {'Content-Type': ct}});
+      }
+      return new Response(klar, {headers: {'Content-Type': ct}});
     } catch (_) { return fetch('/index.html', {cache: 'no-store'}); }
   })());
 });
